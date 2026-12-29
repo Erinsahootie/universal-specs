@@ -1,0 +1,1 @@
+{"kind":"launch-plan","name":"darling-example","plan":{"route":"darling","engine":"darling","argv":["darling","/home/user/apps/example"],"env":{"LANG":"C.UTF-8"},"cwd":"/home/user/.universal/containers/darling","container_dir":"/home/user/.universal/containers/darling","guardian":{"display":"allow","network":"ask","fs-write-home":"ask"},"limits":{"timeout_secs":0,"memory_mb":0}}}

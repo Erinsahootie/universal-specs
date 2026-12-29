@@ -119,7 +119,11 @@ Rules (normative, in order):
 6. `unknown` format → `deny` / `unknown-format`. Universal never
    guesses an engine for unrecognized bytes.
 7. Anything else (inconsistent descriptor, e.g. `elf` with arch
-   `none`) → `deny` / `unsupported-arch`.
+   `none`) → `deny` / `unsupported-arch`. Bits must cohere with
+   arch (`x86_64`/`aarch64` 64, `i386`/`arm` 32, DOS on
+   `none`/`i386` 16, `other` 32/64); incoherent bits deny here
+   before any route/wrong-arch verdict, while `unknown` denies
+   `unknown-format` first whatever arch/bits claim.
 
 `wasm` is a documented later engine only: there is no `wasm` format
 or route in the current contract, and no vector may use `qemu` or
@@ -237,7 +241,10 @@ Rules:
   not in the plan, that is a planner bug, not an executor decision.
 - A `deny` or `vm-later` decision never produces a plan.
 
-Example: `vectors/launch-plan/wine-example.json`.
+Examples: `vectors/launch-plan/{native,wine,darling,dos}-example.json`.
+Dry-run agreement across §§4–6 is pinned by `vectors/pipeline/*.json`
+(descriptor → route/reason → exact guardian defaults or `null` →
+plan-or-no-plan); a pipeline vector never executes anything.
 
 ## 7. Milestones
 

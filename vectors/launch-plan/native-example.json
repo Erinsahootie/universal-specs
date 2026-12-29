@@ -1,0 +1,1 @@
+{"kind":"launch-plan","name":"native-example","plan":{"route":"native","engine":"native","argv":["/home/user/apps/example"],"env":{"LANG":"C.UTF-8"},"cwd":"/home/user/apps","container_dir":null,"guardian":{"display":"allow","network":"allow"},"limits":{"timeout_secs":0,"memory_mb":0}}}

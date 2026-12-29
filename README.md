@@ -11,9 +11,12 @@ planner lives in the existing `universal-router` repo; there is no
 - `AI-SPEC.md` — architecture, repo split, routing / guardian /
   launch-plan contracts, roadblocks. Draft for Erin review;
   assumptions are marked as such.
-- `vectors/` — JSON conformance vectors (route decisions incl.
-  i386 native/darling, guardian nine-capability defaults for
-  `native`/`wine`/`darling`/`dos`, launch plan). `qemu`/`wasm`
+- `vectors/` — 27 JSON conformance vectors (route decisions incl.
+  i386 native/darling and incoherent-bits denies, guardian
+  nine-capability defaults for `native`/`wine`/`darling`/`dos`,
+  launch plans for all four engines, and dry-run `pipeline`
+  vectors pinning descriptor → route → guardian → plan-or-no-plan
+  agreement without executing anything). `qemu`/`wasm`
   are not approvable and have no guardian vectors; the validator
   rejects them and any verdict differing from the §5 defaults.
 - `crates/universal-spec-validator/` — std-only Rust validator for

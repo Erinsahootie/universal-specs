@@ -237,21 +237,59 @@ pub fn default_guardian_verdict(engine: &str, cap: &str) -> Option<&'static str>
     }
 }
 
-/// Reference router: AI-SPEC.md §4 rules, in order.
-pub fn route(format: &str, arch: &str, _bits: u64) -> (&'static str, &'static str) {
+/// Bits coherence (§4 rule 7, as implemented by universal-router):
+/// x86_64/aarch64 require 64, i386/arm require 32 (DOS on
+/// none/i386 requires 16), other allows 32/64, none outside DOS
+/// has no coherent bits.
+fn bits_coherent(format: &str, arch: &str, bits: u64) -> bool {
+    match arch {
+        "x86_64" | "aarch64" => bits == 64,
+        "i386" if matches!(format, "mz-dos" | "com") => bits == 16,
+        "i386" | "arm" => bits == 32,
+        "other" => matches!(bits, 32 | 64),
+        "none" => matches!(format, "mz-dos" | "com") && bits == 16,
+        _ => false,
+    }
+}
+
+/// Reference router: AI-SPEC.md §4 rules, in order. Unknown format
+/// denies first whatever arch/bits claim; then incoherent bits
+/// deny `unsupported-arch` before any route/wrong-arch verdict
+/// (elf/aarch64/32 is deny, not vm-later).
+pub fn route(format: &str, arch: &str, bits: u64) -> (&'static str, &'static str) {
+    if format == "unknown" {
+        return ("deny", "unknown-format");
+    }
+    if !bits_coherent(format, arch, bits) {
+        return ("deny", "unsupported-arch");
+    }
     let x86 = matches!(arch, "x86_64" | "i386");
     match format {
         "elf" if x86 => ("native", "native-elf"),
         // Wine accepts i386 PE via WoW64; it is not amd64-only.
         "pe" if x86 => ("wine", "windows-pe"),
         "macho" if x86 => ("darling", "macos-macho"),
-        "mz-dos" | "com" => ("dos", "dos-binary"),
-        "unknown" => ("deny", "unknown-format"),
+        "mz-dos" | "com" if matches!(arch, "none" | "i386") => ("dos", "dos-binary"),
         "elf" | "pe" | "macho" if matches!(arch, "aarch64" | "arm" | "other") => {
             ("vm-later", "wrong-arch")
         }
         _ => ("deny", "unsupported-arch"),
     }
+}
+
+/// Shared route-input validation for `route` and `pipeline` vectors.
+fn route_input(doc: &Json) -> Result<(String, String, u64), String> {
+    let input = doc.get("input").ok_or("missing input")?;
+    let format = enum_field(input, "format", FORMATS)?;
+    let arch = enum_field(input, "arch", ARCHES)?;
+    let bits = input
+        .get("bits")
+        .and_then(Json::as_num)
+        .ok_or("missing numeric bits")?;
+    if ![0.0, 16.0, 32.0, 64.0].contains(&bits) {
+        return Err(format!("bits {bits} not in 0/16/32/64"));
+    }
+    Ok((format, arch, bits as u64))
 }
 
 fn req_str<'a>(v: &'a Json, key: &str) -> Result<&'a str, String> {
@@ -318,20 +356,11 @@ pub fn validate(doc: &Json) -> Result<String, String> {
     let name = req_str(doc, "name")?.to_string();
     match kind {
         "route" => {
-            let input = doc.get("input").ok_or("missing input")?;
-            let format = enum_field(input, "format", FORMATS)?;
-            let arch = enum_field(input, "arch", ARCHES)?;
-            let bits = input
-                .get("bits")
-                .and_then(Json::as_num)
-                .ok_or("missing numeric bits")?;
-            if ![0.0, 16.0, 32.0, 64.0].contains(&bits) {
-                return Err(format!("bits {bits} not in 0/16/32/64"));
-            }
+            let (format, arch, bits) = route_input(doc)?;
             let expect = doc.get("expect").ok_or("missing expect")?;
             let want_route = enum_field(expect, "route", ROUTES)?;
             let want_reason = enum_field(expect, "reason", REASONS)?;
-            let (got_route, got_reason) = route(&format, &arch, bits as u64);
+            let (got_route, got_reason) = route(&format, &arch, bits);
             if got_route != want_route || got_reason != want_reason {
                 return Err(format!(
                     "route mismatch: vector says {want_route}/{want_reason}, \
@@ -349,6 +378,43 @@ pub fn validate(doc: &Json) -> Result<String, String> {
                 &engine,
                 true,
             )?;
+        }
+        "pipeline" => {
+            // Dry-run end-to-end (§§4-6): descriptor -> route ->
+            // guardian verdicts -> plan-or-no-plan. Nothing here
+            // executes; it pins that the three stages agree.
+            // Routable: guardian is exactly the nine §5 defaults
+            // for engine == route, and a plan must be produced.
+            // deny/vm-later: no guardian verdicts, no plan.
+            let (format, arch, bits) = route_input(doc)?;
+            let expect = doc.get("expect").ok_or("missing expect")?;
+            let want_route = enum_field(expect, "route", ROUTES)?;
+            let want_reason = enum_field(expect, "reason", REASONS)?;
+            let (got_route, got_reason) = route(&format, &arch, bits);
+            if got_route != want_route || got_reason != want_reason {
+                return Err(format!(
+                    "pipeline route mismatch: vector says {want_route}/{want_reason}, \
+                     spec rules give {got_route}/{got_reason}"
+                ));
+            }
+            let plan = match expect.get("plan") {
+                Some(Json::Bool(b)) => *b,
+                _ => return Err("pipeline expect.plan must be a boolean".into()),
+            };
+            let guardian = expect.get("guardian").ok_or("missing expect.guardian")?;
+            if ENGINES.contains(&got_route) {
+                if !plan {
+                    return Err("routable pipeline must produce a plan (§6)".into());
+                }
+                verdict_map(guardian, got_route, true)?;
+            } else {
+                if plan {
+                    return Err("deny/vm-later pipeline never produces a plan (§6)".into());
+                }
+                if !matches!(guardian, Json::Null) {
+                    return Err("deny/vm-later pipeline has no guardian verdicts (§5)".into());
+                }
+            }
         }
         "launch-plan" => {
             let plan = doc.get("plan").ok_or("missing plan")?;
@@ -372,6 +438,14 @@ pub fn validate(doc: &Json) -> Result<String, String> {
             match plan.get("container_dir") {
                 Some(Json::Null) | Some(Json::Str(_)) => {}
                 _ => return Err("container_dir must be string or null".into()),
+            }
+            // §6: container_dir is null for native, the
+            // prefix/container/sandbox dir for foreign engines.
+            match (engine.as_str(), plan.get("container_dir")) {
+                ("native", Some(Json::Null)) => {}
+                ("native", _) => return Err("native plan container_dir must be null (§6)".into()),
+                (_, Some(Json::Str(d))) if !d.is_empty() => {}
+                _ => return Err("foreign plan needs a container_dir (§6)".into()),
             }
             if engine == "wine" {
                 // Settled: prefix per-hash+app, <app>-<binary-hash> (§6).
@@ -425,7 +499,7 @@ mod tests {
 
     fn all_vectors() -> Vec<(PathBuf, String)> {
         let mut out = Vec::new();
-        for sub in ["route", "guardian", "launch-plan"] {
+        for sub in ["route", "guardian", "launch-plan", "pipeline"] {
             let dir = vectors_dir().join(sub);
             let mut entries: Vec<_> = std::fs::read_dir(&dir)
                 .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
@@ -446,8 +520,8 @@ mod tests {
         let vectors = all_vectors();
         assert_eq!(
             vectors.len(),
-            14,
-            "expected 14 vectors, got {}",
+            27,
+            "expected 27 vectors, got {}",
             vectors.len()
         );
         for (path, text) in &vectors {
@@ -492,6 +566,14 @@ mod tests {
         // i386 is native/darling too, not wine-only (§4 rules 1, 3).
         assert_eq!(route("elf", "i386", 32), ("native", "native-elf"));
         assert_eq!(route("macho", "i386", 32), ("darling", "macos-macho"));
+        // Bits coherence (§4 rule 7): incoherent denies before route.
+        assert_eq!(route("elf", "x86_64", 32), ("deny", "unsupported-arch"));
+        assert_eq!(route("elf", "aarch64", 32), ("deny", "unsupported-arch"));
+        assert_eq!(route("elf", "aarch64", 64), ("vm-later", "wrong-arch"));
+        assert_eq!(route("pe", "i386", 64), ("deny", "unsupported-arch"));
+        assert_eq!(route("mz-dos", "i386", 16), ("dos", "dos-binary"));
+        assert_eq!(route("mz-dos", "x86_64", 64), ("deny", "unsupported-arch"));
+        assert_eq!(route("unknown", "x86_64", 64), ("deny", "unknown-format"));
         assert_eq!(ENGINES, ["native", "wine", "darling", "dos"]);
         assert_eq!(ENGINES_LATER, ["qemu", "wasm"]);
     }
@@ -524,6 +606,17 @@ mod tests {
             r#"{"kind":"launch-plan","name":"x","plan":{"route":"darling","engine":"darling","argv":["darling","/a/app"],"env":{},"cwd":"/c","container_dir":"/c","guardian":{"network":"allow"},"limits":{"timeout_secs":0,"memory_mb":0}}}"#,
             // per-app-only Wine prefix is not per-hash+app
             r#"{"kind":"launch-plan","name":"x","plan":{"route":"wine","engine":"wine","argv":["wine","/a/example.exe"],"env":{"WINEPREFIX":"/p/example"},"cwd":"/p/example","container_dir":"/p/example","guardian":{},"limits":{"timeout_secs":0,"memory_mb":0}}}"#,
+            // native plan must not claim a container; foreign must have one
+            r#"{"kind":"launch-plan","name":"x","plan":{"route":"native","engine":"native","argv":["/a/app"],"env":{},"cwd":"/a","container_dir":"/c","guardian":{},"limits":{"timeout_secs":0,"memory_mb":0}}}"#,
+            r#"{"kind":"launch-plan","name":"x","plan":{"route":"dos","engine":"dos","argv":["dosbox","/a/app"],"env":{},"cwd":"/c","container_dir":null,"guardian":{},"limits":{"timeout_secs":0,"memory_mb":0}}}"#,
+            // pipeline: routable without plan / with upgraded guardian
+            r#"{"kind":"pipeline","name":"x","input":{"format":"elf","arch":"x86_64","bits":64},"expect":{"route":"native","reason":"native-elf","plan":false,"guardian":null}}"#,
+            r#"{"kind":"pipeline","name":"x","input":{"format":"pe","arch":"x86_64","bits":64},"expect":{"route":"wine","reason":"windows-pe","plan":true,"guardian":{"display":"allow"}}}"#,
+            // pipeline: deny/vm-later with plan or guardian verdicts
+            r#"{"kind":"pipeline","name":"x","input":{"format":"unknown","arch":"none","bits":0},"expect":{"route":"deny","reason":"unknown-format","plan":true,"guardian":null}}"#,
+            r#"{"kind":"pipeline","name":"x","input":{"format":"pe","arch":"aarch64","bits":64},"expect":{"route":"vm-later","reason":"wrong-arch","plan":false,"guardian":{"display":"allow"}}}"#,
+            // pipeline: incoherent bits claimed routable
+            r#"{"kind":"pipeline","name":"x","input":{"format":"elf","arch":"x86_64","bits":32},"expect":{"route":"native","reason":"native-elf","plan":true,"guardian":null}}"#,
         ] {
             let doc = parse(bad).unwrap();
             assert!(validate(&doc).is_err(), "should reject: {bad}");

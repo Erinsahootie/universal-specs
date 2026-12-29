@@ -1,0 +1,1 @@
+{"kind":"route","name":"elf-x64-bits32-incoherent","input":{"format":"elf","arch":"x86_64","bits":32},"expect":{"route":"deny","reason":"unsupported-arch"}}

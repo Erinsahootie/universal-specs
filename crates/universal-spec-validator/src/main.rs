@@ -1,5 +1,5 @@
 //! Usage: universal-spec-validator [vectors-dir]
-//! Validates every *.json under route/, guardian/, launch-plan/.
+//! Validates every *.json under route/, guardian/, launch-plan/, pipeline/.
 
 use std::path::PathBuf;
 use universal_spec_validator::{parse, validate};
@@ -11,7 +11,7 @@ fn main() {
         .unwrap_or_else(|| PathBuf::from("vectors"));
     let mut ok = 0usize;
     let mut failed = 0usize;
-    for sub in ["route", "guardian", "launch-plan"] {
+    for sub in ["route", "guardian", "launch-plan", "pipeline"] {
         let dir = root.join(sub);
         let mut entries: Vec<_> = match std::fs::read_dir(&dir) {
             Ok(rd) => rd

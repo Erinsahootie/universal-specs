@@ -1,0 +1,1 @@
+{"kind":"pipeline","name":"deny-unknown","input":{"format":"unknown","arch":"none","bits":0},"expect":{"route":"deny","reason":"unknown-format","guardian":null,"plan":false}}

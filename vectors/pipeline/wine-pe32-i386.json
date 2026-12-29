@@ -1,0 +1,1 @@
+{"kind":"pipeline","name":"wine-pe32-i386","input":{"format":"pe","arch":"i386","bits":32},"expect":{"route":"wine","reason":"windows-pe","guardian":{"display":"allow","audio":"allow","fs-read-home":"ask","fs-write-home":"ask","network":"ask","clipboard":"ask","devices":"ask","fs-read-system":"deny","spawn-process":"deny"},"plan":true}}

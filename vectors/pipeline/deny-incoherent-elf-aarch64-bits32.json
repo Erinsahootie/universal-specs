@@ -1,0 +1,1 @@
+{"kind":"pipeline","name":"deny-incoherent-elf-aarch64-bits32","input":{"format":"elf","arch":"aarch64","bits":32},"expect":{"route":"deny","reason":"unsupported-arch","guardian":null,"plan":false}}

@@ -1,0 +1,1 @@
+{"kind":"pipeline","name":"native-elf64","input":{"format":"elf","arch":"x86_64","bits":64},"expect":{"route":"native","reason":"native-elf","guardian":{"display":"allow","audio":"allow","fs-read-home":"allow","fs-write-home":"allow","network":"allow","clipboard":"allow","devices":"allow","fs-read-system":"allow","spawn-process":"allow"},"plan":true}}
