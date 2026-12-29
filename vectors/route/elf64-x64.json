@@ -1,0 +1,1 @@
+{"kind":"route","name":"elf64-x64","input":{"format":"elf","arch":"x86_64","bits":64},"expect":{"route":"native","reason":"native-elf"}}

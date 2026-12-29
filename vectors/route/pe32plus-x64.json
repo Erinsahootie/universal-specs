@@ -1,0 +1,1 @@
+{"kind":"route","name":"pe32plus-x64","input":{"format":"pe","arch":"x86_64","bits":64},"expect":{"route":"wine","reason":"windows-pe"}}

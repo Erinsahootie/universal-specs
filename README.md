@@ -1,0 +1,22 @@
+# universal-specs
+
+Specifications and conformance vectors for **Universal**: run
+amd64-compatible foreign binaries on Debian Trixie x86_64 — engines
+`native` (ELF direct), `wine` (Windows PE, x86_64 and i386 via
+WoW64, prefix per-hash+app), `darling` (macOS Mach-O), `dos` (DOS
+MZ/.COM) now; `qemu`/`wasm` documented later. M1 sniffer/router/
+planner lives in the existing `universal-router` repo; there is no
+`universal-core` repo. Personal use.
+
+- `AI-SPEC.md` — architecture, repo split, routing / guardian /
+  launch-plan contracts, roadblocks. Draft for Erin review;
+  assumptions are marked as such.
+- `vectors/` — JSON conformance vectors (route decisions incl.
+  i386 native/darling, guardian nine-capability defaults for
+  `native`/`wine`/`darling`/`dos`, launch plan). `qemu`/`wasm`
+  are not approvable and have no guardian vectors; the validator
+  rejects them and any verdict differing from the §5 defaults.
+- `crates/universal-spec-validator/` — std-only Rust validator for
+  the vectors. `cargo test` inside it validates every vector.
+
+Licence: GPL-3.0-or-later (see `LICENSE`).

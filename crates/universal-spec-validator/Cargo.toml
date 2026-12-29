@@ -1,0 +1,8 @@
+[package]
+name = "universal-spec-validator"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Std-only validator for Universal conformance vectors (AI-SPEC.md sections 4-6)"
+
+[dependencies]

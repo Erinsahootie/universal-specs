@@ -1,0 +1,1 @@
+{"kind":"guardian","name":"native-default","engine":"native","verdicts":{"fs-read-home":"allow","fs-write-home":"allow","fs-read-system":"allow","network":"allow","spawn-process":"allow","clipboard":"allow","display":"allow","audio":"allow","devices":"allow"}}

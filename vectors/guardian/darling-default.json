@@ -1,0 +1,1 @@
+{"kind":"guardian","name":"darling-default","engine":"darling","verdicts":{"display":"allow","audio":"allow","fs-read-home":"ask","fs-write-home":"ask","network":"ask","clipboard":"ask","devices":"ask","fs-read-system":"deny","spawn-process":"deny"}}
