@@ -215,6 +215,12 @@ pub const ENGINES: &[&str] = &["native", "wine", "darling", "dos"];
 /// A guardian request naming them is not approvable (AI-SPEC.md §5):
 /// never `allow`, never `ask`-approved, no granted capabilities.
 pub const ENGINES_LATER: &[&str] = &["qemu", "wasm"];
+/// Descriptor provenance (AI-SPEC.md §4, settled 2026-12-29):
+/// how `format` was established. `extension` is valid for `com`
+/// only; `com` is valid with `extension` only.
+pub const FORMAT_SOURCES: &[&str] = &["magic", "extension", "descriptor", "none"];
+/// Classic .COM load limit: extension-sourced `com` size bound (§4).
+pub const COM_MAX_SIZE: u64 = 65280;
 
 /// Default per-capability guardian verdict (AI-SPEC.md §5).
 /// `native` allows all nine; foreign engines (`wine`/`darling`/`dos`)
@@ -298,6 +304,15 @@ pub fn execute_allowed(
 }
 
 /// Shared route-input validation for `route` and `pipeline` vectors.
+/// Provenance (§4, settled 2026-12-29): `format_source`, when
+/// present, must be in `FORMAT_SOURCES`; `extension` provenance is
+/// valid for `com` only, and a `com` descriptor is valid only as
+/// arch `none`, bits 16, `format_source: "extension"`, with
+/// `file_size` in 1..=65280 — magic/descriptor-claimed `com`, an
+/// oversize/empty `.com`, or missing provenance/size is a contract
+/// error, not a routable descriptor. Known-magic formats may not
+/// claim `extension`/`none` provenance; `unknown` may not claim
+/// `magic`/`extension`.
 fn route_input(doc: &Json) -> Result<(String, String, u64), String> {
     let input = doc.get("input").ok_or("missing input")?;
     let format = enum_field(input, "format", FORMATS)?;
@@ -308,6 +323,50 @@ fn route_input(doc: &Json) -> Result<(String, String, u64), String> {
         .ok_or("missing numeric bits")?;
     if ![0.0, 16.0, 32.0, 64.0].contains(&bits) {
         return Err(format!("bits {bits} not in 0/16/32/64"));
+    }
+    let source = match input.get("format_source") {
+        Some(v) => Some(
+            v.as_str()
+                .filter(|s| FORMAT_SOURCES.contains(s))
+                .ok_or_else(|| format!("format_source not in {FORMAT_SOURCES:?}"))?,
+        ),
+        None => None,
+    };
+    let file_size = match input.get("file_size") {
+        Some(v) => {
+            let n = v.as_num().ok_or("file_size must be a number")?;
+            if n < 0.0 || n.fract() != 0.0 {
+                return Err("file_size must be a non-negative integer".into());
+            }
+            Some(n as u64)
+        }
+        None => None,
+    };
+    if format == "com" {
+        if arch != "none" || bits != 16.0 {
+            return Err("com descriptor must be arch none, bits 16 (§4)".into());
+        }
+        if source != Some("extension") {
+            return Err(
+                "com requires format_source extension; magic/descriptor-claimed com \
+                 is a contract error (§4)"
+                    .into(),
+            );
+        }
+        match file_size {
+            Some(n) if (1..=COM_MAX_SIZE).contains(&n) => {}
+            _ => {
+                return Err(format!(
+                    "com file_size must be in 1..={COM_MAX_SIZE} (§4), got {file_size:?}"
+                ))
+            }
+        }
+    } else if source == Some("extension") {
+        return Err("format_source extension is valid for com only (§4)".into());
+    } else if format == "unknown" && source == Some("magic") {
+        return Err("unknown format cannot claim magic provenance (§4)".into());
+    } else if format != "unknown" && source == Some("none") {
+        return Err("known format cannot claim format_source none (§4)".into());
     }
     Ok((format, arch, bits as u64))
 }
@@ -606,8 +665,8 @@ mod tests {
         let vectors = all_vectors();
         assert_eq!(
             vectors.len(),
-            33,
-            "expected 33 vectors, got {}",
+            35,
+            "expected 35 vectors, got {}",
             vectors.len()
         );
         for (path, text) in &vectors {
@@ -630,6 +689,7 @@ mod tests {
             "macho64-x64",
             "elf64-x64",
             "mz-dos",
+            "com-extension",
             "elf32-i386",
             "macho32-i386",
             "unknown",
@@ -712,6 +772,19 @@ mod tests {
             r#"{"kind":"execute-gate","name":"x","engine":"qemu","guardian":{"display":"allow","audio":"allow","fs-read-home":"ask","fs-write-home":"ask","network":"ask","clipboard":"ask","devices":"ask","fs-read-system":"deny","spawn-process":"deny"},"accept_guardian_ask":true,"expect":{"execute":true,"writes":"per-plan"}}"#,
             // accept flag / resolution never upgrades a deny default
             r#"{"kind":"execute-gate","name":"x","engine":"wine","guardian":{"display":"allow","audio":"allow","fs-read-home":"allow","fs-write-home":"allow","network":"allow","clipboard":"allow","devices":"allow","fs-read-system":"deny","spawn-process":"allow"},"accept_guardian_ask":true,"expect":{"execute":true,"writes":"per-plan"}}"#,
+            // .COM provenance/size contract (§4): magic-claimed com
+            r#"{"kind":"route","name":"x","input":{"format":"com","arch":"none","bits":16,"format_source":"magic","file_size":100},"expect":{"route":"dos","reason":"dos-binary"}}"#,
+            // com without provenance or size
+            r#"{"kind":"route","name":"x","input":{"format":"com","arch":"none","bits":16},"expect":{"route":"dos","reason":"dos-binary"}}"#,
+            // empty and oversize .com stay unknown/deny, never dos
+            r#"{"kind":"route","name":"x","input":{"format":"com","arch":"none","bits":16,"format_source":"extension","file_size":0},"expect":{"route":"dos","reason":"dos-binary"}}"#,
+            r#"{"kind":"route","name":"x","input":{"format":"com","arch":"none","bits":16,"format_source":"extension","file_size":65281},"expect":{"route":"dos","reason":"dos-binary"}}"#,
+            // extension provenance is com-only; known magic wins
+            r#"{"kind":"route","name":"x","input":{"format":"elf","arch":"x86_64","bits":64,"format_source":"extension","file_size":100},"expect":{"route":"native","reason":"native-elf"}}"#,
+            // com arch is none only
+            r#"{"kind":"route","name":"x","input":{"format":"com","arch":"i386","bits":16,"format_source":"extension","file_size":100},"expect":{"route":"dos","reason":"dos-binary"}}"#,
+            // pipeline com with upgraded guardian (dos defaults unchanged)
+            r#"{"kind":"pipeline","name":"x","input":{"format":"com","arch":"none","bits":16,"format_source":"extension","file_size":100},"expect":{"route":"dos","reason":"dos-binary","plan":true,"guardian":{"display":"allow","audio":"allow","fs-read-home":"allow","fs-write-home":"ask","network":"ask","clipboard":"ask","devices":"ask","fs-read-system":"deny","spawn-process":"deny"}}}"#,
             // missing explicit accept flag is not an implicit yes
             r#"{"kind":"execute-gate","name":"x","engine":"wine","guardian":{"display":"allow","audio":"allow","fs-read-home":"ask","fs-write-home":"ask","network":"ask","clipboard":"ask","devices":"ask","fs-read-system":"deny","spawn-process":"deny"},"expect":{"execute":false,"writes":"none"}}"#,
         ] {

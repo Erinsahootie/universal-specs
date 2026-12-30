@@ -4,7 +4,7 @@ Status: DRAFT for Erin review; the round-2 contract points below are
 settled and normative, everything else marked assumption is still to
 confirm. Erin has final call on scope changes.
 
-Settled (round 2):
+Settled (round 2, plus 2026-12-29):
 - Guardian engine set is `native` / `wine` / `darling` / `dos` now;
   `qemu` / `wasm` are documented later engines, not valid yet (§§4–6).
 - Wine accepts i386 PE via WoW64 — it is not amd64-only (§4).
@@ -12,6 +12,10 @@ Settled (round 2):
   is resolved (§8).
 - M1 sniffer/router/planner lives in the existing `universal-router`
   repo. No `universal-core` repo will be created (§§3, 7).
+- `.COM` extension routing accepted by Erin and Joel 2026-12-29
+  (§§4, 8): sniffer-only, provenance recorded, size-bounded.
+- Guardian default policy (§5 matrix) confirmed by Erin and Joel
+  2026-12-29; it is settled, not an assumption.
 
 ## 1. Purpose and scope
 
@@ -55,8 +59,10 @@ in the translation path.
 
 - **Sniffer** reads only the file header. It never executes, loads,
   or maps guest code. Output is a descriptor: `format`, `arch`,
-  `bits`, plus format-specific facts (PE subsystem, Mach-O filetype,
-  ELF interpreter presence, MZ relocation presence).
+  `bits`, `format_source` (provenance, §4), plus format-specific
+  facts (PE subsystem, Mach-O filetype, ELF interpreter presence,
+  MZ relocation presence). The one non-header input it may use is
+  the filename extension for the settled `.COM` rule (§4).
 - **Router** is a pure function: descriptor → decision. No I/O, no
   policy. This is what the conformance vectors pin down.
 - **Guardian** is the policy layer: given a decision and a requested
@@ -96,6 +102,8 @@ Input descriptor fields:
 | `format` | `pe`, `macho`, `elf`, `mz-dos`, `com`, `unknown` |
 | `arch` | `x86_64`, `i386`, `aarch64`, `arm`, `other`, `none` |
 | `bits` | `16`, `32`, `64`, `0` (unknown/none) |
+| `format_source` | `magic`, `extension`, `descriptor`, `none` — how `format` was established (provenance); required in inspection output, and in any vector claiming `com` |
+| `file_size` | Byte size; required in any vector claiming `com` (bounds below) |
 
 Decision fields:
 
@@ -110,7 +118,9 @@ Rules (normative, in order):
 2. `pe` + `x86_64`/`i386` → `wine` / `windows-pe`. Settled: Wine
    accepts i386 PE via WoW64; Wine is not amd64-only.
 3. `macho` + `x86_64`/`i386` → `darling` / `macos-macho`.
-4. `mz-dos` or `com` (arch `none`, bits 16) → `dos` / `dos-binary`.
+4. `mz-dos` (arch `none`/`i386`, bits 16) or `com` (arch `none`,
+   bits 16, `format_source: extension` only — see below) → `dos` /
+   `dos-binary`.
 5. Known format, non-x86 arch (`aarch64`, `arm`, `other`) →
    `vm-later` / `wrong-arch`. `qemu` is the documented later engine
    for this door; until it exists the executor turns this into a
@@ -129,9 +139,32 @@ Rules (normative, in order):
 or route in the current contract, and no vector may use `qemu` or
 `wasm` as a route/engine until a later spec round adds them.
 
-The router never consults file extension. A `.exe` that is really an
-ELF routes native; an extensionless PE routes to Wine. Sniffing is
-by magic/header only.
+The router never consults file extension: it is a pure function of
+the descriptor. A `.exe` that is really an ELF routes native; an
+extensionless PE routes to Wine. Sniffing is by magic/header only,
+with exactly one settled exception, in the sniffer only:
+
+**`.COM` extension assertion (settled, Erin + Joel 2026-12-29).** A
+DOS `.COM` file is raw 16-bit code with no magic/header. The
+sniffer may emit `format: com, arch: none, bits: 16,
+format_source: extension` iff **all** of: no known magic matched,
+the filename basename carries a `.com` extension (case-insensitive,
+non-empty stem: `game.com`/`GAME.COM` yes; `.com`, `game.com.exe`,
+and a `.com` directory component no), and size is 1..=65280 bytes
+(the classic .COM load limit). Known magic always wins over the
+extension. Empty/oversize `.com`, extensionless unknown bytes, and
+any other extension stay `unknown` → `deny` / `unknown-format`.
+`com` with any other `format_source` (`magic`/`descriptor`/`none`),
+arch other than `none`, or size outside 1..=65280 is a contract
+error, not a routable descriptor; `extension` provenance is valid
+for `com` only. Provenance is carried honestly through inspection,
+desktop-entry, and launcher output (`format_source: extension`) so
+the user can see the format came from the name, not magic. Guardian
+policy is unchanged: `.COM` gets the `dos` foreign defaults (§5),
+`ask` capabilities still prompt. Known risk, accepted: a
+misnamed/spoofed text file named `*.com` within the size bound gets
+DOS-engine treatment instead of a clean refusal — mitigated by the
+DOS sandbox + guardian asks, but it is still trusting a name.
 
 Conformance: `vectors/route/*.json`, validated by the validator
 crate. Adding a route or reason requires a spec change here first,
@@ -159,15 +192,16 @@ capability:
 | `ask` | Prompt the user once; remember per binary hash if they choose |
 | `deny` | Refused; engine must run without it or fail visibly |
 
-Default policy (assumption, Erin to confirm):
+Default policy (settled — confirmed by Erin and Joel 2026-12-29):
 
 - `native`: allow all (it is the user's own Linux software;
   Universal is not a sandbox for native code in milestone 1).
-- Foreign engines (`wine`, `darling`, `dos`): `display` and
-  `audio` allow; `fs-read-home` ask; `fs-write-home`, `network`,
-  `clipboard`, `devices` ask; `fs-read-system` deny beyond the
-  engine's own prefix/container; `spawn-process` deny outside the
-  engine's process tree.
+- Foreign engines (`wine`, `darling`, `dos` — including
+  extension-sourced `.COM`, which takes `dos` defaults unchanged):
+  `display` and `audio` allow; `fs-read-home` ask; `fs-write-home`,
+  `network`, `clipboard`, `devices` ask; `fs-read-system` deny
+  beyond the engine's own prefix/container; `spawn-process` deny
+  outside the engine's process tree.
 - `vm-later` / later `qemu` / `wasm`: no launch, hence no granted
   host capabilities, until a later round defines their policy; the
   emulator/sandbox will be the boundary.
@@ -317,29 +351,16 @@ plan-or-no-plan); a pipeline vector never executes anything.
   the honest answer is `vm-later` (later `qemu`) or `deny`, and the
   UI must say so instead of failing mysteriously.
 
-- **Proposal only — `.COM` extension routing (round 4, NOT
-  implemented, Erin to decide):** a DOS `.COM` file is raw 16-bit
-  code with no magic/header, so the §4 sniffer (magic/header only,
-  extension never consulted) cannot produce the `com` descriptor
-  from bytes alone; today such a file sniffs `unknown` → `deny`.
-  Proposal: the *sniffer* (not the router, whose contract stays
-  descriptor-only) may emit `format: com, arch: none, bits: 16`
-  when **all** of: no known magic matched, the filename extension
-  is `.com` (case-insensitive), and size is 1..=65280 bytes (the
-  classic .COM load limit). Guardian policy is unchanged (foreign
-  defaults; `ask` capabilities still prompt), and the launch plan
-  would record that the descriptor came from the extension, not
-  magic, so the user-visible provenance is honest. Risks: a
-  misnamed/spoofed file gets DOS-engine treatment instead of a
-  clean refusal — mitigated by the DOS sandbox + guardian asks,
-  but it is still trusting a name. Until Erin accepts this, no
-  code, vector, or validator rule implements extension routing;
-  extensionless/unknown bytes stay `deny` / `unknown-format`.
+- **`.COM` extension routing: settled** (Erin + Joel 2026-12-29),
+  normative in §4. No longer an open question; the accepted
+  filename-spoof risk and its mitigations are recorded there.
 
 Resolved in round 2 (no longer open): guardian engine set
 (`native`/`wine`/`darling`/`dos` now, `qemu`/`wasm` later), Wine
 i386 PE via WoW64, Wine prefix per-hash+app, and M1 living in
-`universal-router` with no `universal-core` repo.
+`universal-router` with no `universal-core` repo. Resolved
+2026-12-29 (Erin + Joel): `.COM` extension routing (§4) and the
+§5 guardian default matrix.
 
 ## 9. Conformance
 
@@ -347,7 +368,9 @@ i386 PE via WoW64, Wine prefix per-hash+app, and M1 living in
 parses and schema-validates them (std-only Rust, hand-rolled JSON).
 A change to §§4–6 is not done until vectors cover it and
 `cargo test` passes in the validator crate. Vector kinds: `route`,
-`guardian`, `launch-plan`, `pipeline`, and `execute-gate` (§§5–6
+`guardian`, `launch-plan`, `pipeline` (including extension-sourced
+`.COM` route/pipeline vectors pinning `format_source` provenance
+and the 1..=65280 size bound, §4), and `execute-gate` (§§5–6
 ask gate: exact nine verdicts, `ask` defaults may appear resolved
 to allow/deny, `allow`/`deny` defaults are immutable, refusal
 expects `writes: "none"`).
@@ -382,12 +405,13 @@ Proposed components, each consuming only §§4–6 contracts:
   notification. What any of these look like in Rocky/Torus is
   Erin's design, not this spec's.
 
-Decisions this proposal depends on — none made here:
+Decisions this proposal depends on — the first two are now settled
+(2026-12-29); the rest are none made here:
 
 | Decision | Owner | Where it already sits |
 |---|---|---|
-| `.COM` extension routing | Erin | §8 proposal, held |
-| Guardian default policy confirmation | Erin | §5 assumption |
+| `.COM` extension routing | Erin + Joel | **settled 2026-12-29**, §4 normative |
+| Guardian default policy confirmation | Erin + Joel | **settled 2026-12-29**, §5 matrix |
 | DOS engine choice | Erin | §8, M3 |
 | Rocky/Torus desktop interface (incl. prompt UX) | Erin | §§1, 3, 7 — do not touch |
 | Daemon vs no-daemon (prompts, prefix management) | Erin/Joel | §3 assumption, later |

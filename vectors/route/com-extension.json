@@ -1,0 +1,1 @@
+{"kind":"route","name":"com-extension","input":{"format":"com","arch":"none","bits":16,"format_source":"extension","file_size":65280},"expect":{"route":"dos","reason":"dos-binary"}}
