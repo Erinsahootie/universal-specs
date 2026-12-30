@@ -206,6 +206,23 @@ respectively), as `wine` takes i386 PE via WoW64.
 Guardian verdicts are part of the launch plan (§6) so a plan fully
 describes what will be allowed before anything runs.
 
+**Execute gate (normative).** An `ask` verdict is unresolved until
+the user answers it (allow once / allow and remember per binary
+hash / deny). No foreign engine (`wine`, `darling`, `dos`) may
+execute a binary while any verdict in its plan is still an
+unresolved `ask`. The only non-interactive resolution is an
+explicit allow-once flag on that invocation —
+`--accept-guardian-ask` on engines exposing `--exec`/`--execute` —
+which accepts the plan's `ask` capabilities for that launch only:
+it is never remembered, never upgrades a `deny` capability, and
+never makes a later engine (`qemu`/`wasm`) approvable. Refusal is
+fail-visible (nonzero exit, naming the unresolved asks) and
+happens before any write: no prefix/container/sandbox creation,
+no remembered-decision record, no partial plan side effects —
+zero writes on refusal. `native` has no `ask` defaults and is not
+gated. Conformance: `vectors/execute-gate/*.json` pin refuse /
+accept / resolved / native, including `writes: "none"` on refusal.
+
 ## 6. Engine launch-plan contract
 
 A launch plan is a JSON-serializable record, produced before
@@ -240,6 +257,15 @@ Rules:
 - The executor runs exactly the plan. If the engine needs something
   not in the plan, that is a planner bug, not an executor decision.
 - A `deny` or `vm-later` decision never produces a plan.
+- Execution is gated on the plan's guardian verdicts (§5 execute
+  gate): every foreign engine's `--exec`/`--execute` path refuses
+  an unresolved `ask` with zero writes unless the invocation
+  carries the explicit allow-once `--accept-guardian-ask` flag.
+  Documented and on-box proof commands for foreign engines must
+  therefore pass `--accept-guardian-ask` explicitly; a proof
+  command that omits it and still executes is non-conformant, not
+  a convenience to preserve. Dry-run/plan printing is not gated —
+  only execution is.
 
 Examples: `vectors/launch-plan/{native,wine,darling,dos}-example.json`.
 Dry-run agreement across §§4–6 is pinned by `vectors/pipeline/*.json`
@@ -320,4 +346,56 @@ i386 PE via WoW64, Wine prefix per-hash+app, and M1 living in
 `vectors/` holds JSON vectors; `crates/universal-spec-validator`
 parses and schema-validates them (std-only Rust, hand-rolled JSON).
 A change to §§4–6 is not done until vectors cover it and
-`cargo test` passes in the validator crate.
+`cargo test` passes in the validator crate. Vector kinds: `route`,
+`guardian`, `launch-plan`, `pipeline`, and `execute-gate` (§§5–6
+ask gate: exact nine verdicts, `ask` defaults may appear resolved
+to allow/deny, `allow`/`deny` defaults are immutable, refusal
+expects `writes: "none"`).
+
+## 10. PROPOSAL — Universal OS layer (not settled, not implemented)
+
+**Proposal only.** Nothing in this section is normative, no code,
+vector, or validator rule implements it, and §7 milestones are
+unchanged until Erin accepts a slice of it. It sketches the layer
+above the engines so its dependencies are named, not pre-empted.
+The Rocky/Torus desktop interface is Erin's lane (§§1, 3):
+Universal would expose contracts an interface can call and define
+no UI, prompt design, or desktop behaviour here.
+
+Proposed components, each consuming only §§4–6 contracts:
+
+- **Launcher orchestration** — one entry point sequencing
+  sniff → route → guardian (prompting unresolved `ask`s, §5) →
+  plan → execute gate → engine, so callers never re-implement the
+  pipeline or bypass the gate. File-manager / file-association /
+  binfmt hooks would call this entry point; their registration
+  mechanism is not chosen here.
+- **Installer** — per-app install records (binary identity, route,
+  container/prefix location, guardian memory key), update handling
+  when a new binary hash arrives, and uninstall that removes the
+  record and its container. Install layout (per-user vs system,
+  directory scheme) is not chosen here.
+- **Session/desktop integration points** — the seams a desktop
+  would need, named only: app entries/icons for installed foreign
+  apps, ask-prompt delivery, display/clipboard/audio session
+  services behind the §5 capabilities, and launch/error
+  notification. What any of these look like in Rocky/Torus is
+  Erin's design, not this spec's.
+
+Decisions this proposal depends on — none made here:
+
+| Decision | Owner | Where it already sits |
+|---|---|---|
+| `.COM` extension routing | Erin | §8 proposal, held |
+| Guardian default policy confirmation | Erin | §5 assumption |
+| DOS engine choice | Erin | §8, M3 |
+| Rocky/Torus desktop interface (incl. prompt UX) | Erin | §§1, 3, 7 — do not touch |
+| Daemon vs no-daemon (prompts, prefix management) | Erin/Joel | §3 assumption, later |
+| Binary identity / signer (hash vs Authenticode/codesign) | Erin/Joel | §8 open |
+| Install layout, update/uninstall + prefix GC | Erin/Joel | §8 prefix lifecycle, extended |
+| File-association / binfmt registration | Erin/Joel | new, launcher-dependent |
+| Session-service scope (clipboard/display/audio depth) | Erin/Joel | §5 capabilities, §8 enforcement |
+
+Until those are decided, the conformant surface stays §§4–6 plus
+the execute gate; this section exists so the OS layer is discussed
+against named decisions instead of accreting by accident.

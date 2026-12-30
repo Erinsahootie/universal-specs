@@ -277,6 +277,26 @@ pub fn route(format: &str, arch: &str, bits: u64) -> (&'static str, &'static str
     }
 }
 
+/// Execute gate (§§5–6): a foreign engine must refuse to execute
+/// while any guardian verdict is still an unresolved `ask`, unless
+/// the caller explicitly accepts the asks for this one launch
+/// (`--accept-guardian-ask`, allow-once, never remembered). The
+/// flag resolves `ask` only — it never upgrades a `deny`, and
+/// later engines (`qemu`/`wasm`) are not approvable at all: `None`.
+/// Refusal happens before any write (no prefix/container/sandbox
+/// creation, no remembered-decision record); execution writes only
+/// what the launch plan already describes.
+pub fn execute_allowed(
+    engine: &str,
+    unresolved_ask: bool,
+    accept_guardian_ask: bool,
+) -> Option<bool> {
+    if !ENGINES.contains(&engine) {
+        return None;
+    }
+    Some(!unresolved_ask || accept_guardian_ask)
+}
+
 /// Shared route-input validation for `route` and `pipeline` vectors.
 fn route_input(doc: &Json) -> Result<(String, String, u64), String> {
     let input = doc.get("input").ok_or("missing input")?;
@@ -483,6 +503,66 @@ pub fn validate(doc: &Json) -> Result<String, String> {
                 }
             }
         }
+        "execute-gate" => {
+            // §§5-6 execute gate: exact nine verdicts, where an
+            // `ask` default may already be resolved to allow/deny
+            // (prompt / remembered decision) but `allow`/`deny`
+            // defaults are immutable. Unresolved ask + no explicit
+            // accept flag => refuse, zero writes.
+            let engine = enum_field(doc, "engine", ENGINES)?;
+            let guardian = doc.get("guardian").ok_or("missing guardian")?;
+            let map = match guardian {
+                Json::Obj(m) if m.len() == CAPABILITIES.len() => m,
+                _ => {
+                    return Err("execute-gate guardian must cover exactly nine capabilities".into())
+                }
+            };
+            let mut unresolved_ask = false;
+            for cap in CAPABILITIES {
+                let verdict = map
+                    .get(*cap)
+                    .and_then(Json::as_str)
+                    .ok_or_else(|| format!("execute-gate guardian missing {cap:?}"))?;
+                if !VERDICTS.contains(&verdict) {
+                    return Err(format!("verdict {verdict:?} for {cap:?} invalid"));
+                }
+                let default = default_guardian_verdict(&engine, cap)
+                    .ok_or_else(|| format!("engine {engine:?} is not approvable (§5)"))?;
+                let resolved_ask = default == "ask" && matches!(verdict, "allow" | "deny");
+                if verdict != default && !resolved_ask {
+                    return Err(format!(
+                        "verdict {verdict:?} for {cap:?} on {engine:?} neither §5 default \
+                         {default:?} nor a resolved ask"
+                    ));
+                }
+                unresolved_ask |= verdict == "ask";
+            }
+            let accept = match doc.get("accept_guardian_ask") {
+                Some(Json::Bool(b)) => *b,
+                _ => return Err("accept_guardian_ask must be a boolean".into()),
+            };
+            let expect = doc.get("expect").ok_or("missing expect")?;
+            let want_execute = match expect.get("execute") {
+                Some(Json::Bool(b)) => *b,
+                _ => return Err("expect.execute must be a boolean".into()),
+            };
+            let want_writes = enum_field(expect, "writes", &["none", "per-plan"])?;
+            let got_execute = execute_allowed(&engine, unresolved_ask, accept)
+                .ok_or_else(|| format!("engine {engine:?} is not approvable (§5)"))?;
+            if got_execute != want_execute {
+                return Err(format!(
+                    "execute-gate mismatch: vector says execute={want_execute}, §§5-6 give \
+                     {got_execute} (unresolved_ask={unresolved_ask}, accept={accept})"
+                ));
+            }
+            let got_writes = if got_execute { "per-plan" } else { "none" };
+            if got_writes != want_writes {
+                return Err(format!(
+                    "execute-gate writes mismatch: vector says {want_writes:?}, §§5-6 give \
+                     {got_writes:?} (refusal writes nothing)"
+                ));
+            }
+        }
         other => return Err(format!("unknown vector kind {other:?}")),
     }
     Ok(name)
@@ -499,7 +579,13 @@ mod tests {
 
     fn all_vectors() -> Vec<(PathBuf, String)> {
         let mut out = Vec::new();
-        for sub in ["route", "guardian", "launch-plan", "pipeline"] {
+        for sub in [
+            "route",
+            "guardian",
+            "launch-plan",
+            "pipeline",
+            "execute-gate",
+        ] {
             let dir = vectors_dir().join(sub);
             let mut entries: Vec<_> = std::fs::read_dir(&dir)
                 .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
@@ -520,8 +606,8 @@ mod tests {
         let vectors = all_vectors();
         assert_eq!(
             vectors.len(),
-            27,
-            "expected 27 vectors, got {}",
+            33,
+            "expected 33 vectors, got {}",
             vectors.len()
         );
         for (path, text) in &vectors {
@@ -617,6 +703,17 @@ mod tests {
             r#"{"kind":"pipeline","name":"x","input":{"format":"pe","arch":"aarch64","bits":64},"expect":{"route":"vm-later","reason":"wrong-arch","plan":false,"guardian":{"display":"allow"}}}"#,
             // pipeline: incoherent bits claimed routable
             r#"{"kind":"pipeline","name":"x","input":{"format":"elf","arch":"x86_64","bits":32},"expect":{"route":"native","reason":"native-elf","plan":true,"guardian":null}}"#,
+            // execute gate: unresolved ask must refuse, zero writes (§§5-6)
+            r#"{"kind":"execute-gate","name":"x","engine":"wine","guardian":{"display":"allow","audio":"allow","fs-read-home":"ask","fs-write-home":"ask","network":"ask","clipboard":"ask","devices":"ask","fs-read-system":"deny","spawn-process":"deny"},"accept_guardian_ask":false,"expect":{"execute":true,"writes":"per-plan"}}"#,
+            r#"{"kind":"execute-gate","name":"x","engine":"dos","guardian":{"display":"allow","audio":"allow","fs-read-home":"ask","fs-write-home":"ask","network":"ask","clipboard":"ask","devices":"ask","fs-read-system":"deny","spawn-process":"deny"},"accept_guardian_ask":false,"expect":{"execute":false,"writes":"per-plan"}}"#,
+            // explicit accept is allow-once: it does execute
+            r#"{"kind":"execute-gate","name":"x","engine":"darling","guardian":{"display":"allow","audio":"allow","fs-read-home":"ask","fs-write-home":"ask","network":"ask","clipboard":"ask","devices":"ask","fs-read-system":"deny","spawn-process":"deny"},"accept_guardian_ask":true,"expect":{"execute":false,"writes":"none"}}"#,
+            // later engines are not approvable, flag or not
+            r#"{"kind":"execute-gate","name":"x","engine":"qemu","guardian":{"display":"allow","audio":"allow","fs-read-home":"ask","fs-write-home":"ask","network":"ask","clipboard":"ask","devices":"ask","fs-read-system":"deny","spawn-process":"deny"},"accept_guardian_ask":true,"expect":{"execute":true,"writes":"per-plan"}}"#,
+            // accept flag / resolution never upgrades a deny default
+            r#"{"kind":"execute-gate","name":"x","engine":"wine","guardian":{"display":"allow","audio":"allow","fs-read-home":"allow","fs-write-home":"allow","network":"allow","clipboard":"allow","devices":"allow","fs-read-system":"deny","spawn-process":"allow"},"accept_guardian_ask":true,"expect":{"execute":true,"writes":"per-plan"}}"#,
+            // missing explicit accept flag is not an implicit yes
+            r#"{"kind":"execute-gate","name":"x","engine":"wine","guardian":{"display":"allow","audio":"allow","fs-read-home":"ask","fs-write-home":"ask","network":"ask","clipboard":"ask","devices":"ask","fs-read-system":"deny","spawn-process":"deny"},"expect":{"execute":false,"writes":"none"}}"#,
         ] {
             let doc = parse(bad).unwrap();
             assert!(validate(&doc).is_err(), "should reject: {bad}");
@@ -649,6 +746,22 @@ mod tests {
         }
         assert_eq!(default_guardian_verdict("wine", "fs-home"), None);
         assert_eq!(default_guardian_verdict("nope", "display"), None);
+    }
+
+    #[test]
+    fn execute_gate_rules() {
+        for engine in ["wine", "darling", "dos"] {
+            // Unresolved ask refuses without the explicit flag.
+            assert_eq!(execute_allowed(engine, true, false), Some(false));
+            // Explicit accept is allow-once for that launch.
+            assert_eq!(execute_allowed(engine, true, true), Some(true));
+            // Resolved asks need no flag.
+            assert_eq!(execute_allowed(engine, false, false), Some(true));
+        }
+        assert_eq!(execute_allowed("native", false, false), Some(true));
+        // Later engines: not approvable even with the flag.
+        assert_eq!(execute_allowed("qemu", false, true), None);
+        assert_eq!(execute_allowed("wasm", true, true), None);
     }
 
     #[test]

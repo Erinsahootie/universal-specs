@@ -1,0 +1,1 @@
+{"kind":"execute-gate","name":"native-no-ask","engine":"native","guardian":{"display":"allow","audio":"allow","fs-read-home":"allow","fs-write-home":"allow","network":"allow","clipboard":"allow","devices":"allow","fs-read-system":"allow","spawn-process":"allow"},"accept_guardian_ask":false,"expect":{"execute":true,"writes":"per-plan"}}
