@@ -418,7 +418,7 @@ settled; the rest are none made here:
 | DOS engine choice | Erin | §8, M3 |
 | Rocky/Torus desktop interface (incl. prompt UX) | Erin | §§1, 3, 7 — do not touch |
 | Daemon vs no-daemon (prompts, prefix management) | Erin/Joel | §3 assumption, later |
-| Binary identity / signer (hash vs Authenticode/codesign) | Erin/Joel | §8 open |
+| Binary identity / signer (hash vs Authenticode/codesign) | Erin/Joel | packaged: **settled 2026-12-30** `.uni` id, §11; bare binaries §8 open |
 | Install layout, update/uninstall + prefix GC | Erin/Joel | §8 prefix lifecycle, extended |
 | File-association / binfmt registration | Erin/Joel | new, launcher-dependent |
 | Session-service scope (clipboard/display/audio depth) | Erin/Joel | §5 capabilities, §8 enforcement |
@@ -426,3 +426,35 @@ settled; the rest are none made here:
 Until those are decided, the conformant surface stays §§4–6 plus
 the execute gate; this section exists so the OS layer is discussed
 against named decisions instead of accreting by accident.
+
+## 11. `.uni` package format (settled Joel 2026-12-30, prototype)
+
+Universal's own package for a foreign binary. This settles binary
+identity **for packaged apps** (§8 stays open for bare binaries):
+the manifest `id` is the stable identity; the payload hash is
+integrity only. An update (new `version`, new payload hash, same
+`id`) keeps its container/prefix and guardian memory.
+
+Layout, exact: magic `UNI1`, u32 LE manifest length (1..=65536),
+UTF-8 manifest (`key=value` lines, canonical order, no duplicate
+or unknown keys), then the payload bytes exactly — no trailing
+bytes. Manifest keys: `schema=universal.uni/1`, `id` (reverse-DNS,
+lowercase labels, path-safe by construction), `name`, `version`,
+`engine` (`native`/`wine`/`darling`/`dos` — never qemu/wasm),
+`caps` (comma list, subset of the §5 nine, no duplicates; requests
+only, guardian still decides and a denied default stays denied),
+`entry` (bare filename, no separators/traversal), `payload_len`,
+`payload_sha256` (64 lowercase hex, verified on every parse;
+mismatch = hard error, nothing unpacked or launched).
+
+Identity/container: `uni:<id>` is the guardian memory key.
+Container is keyed by `id` only: wine
+`.local/share/universal/wine/<id>`, darling/dos
+`.universal/containers/<engine>/<id>`, native none. (Bare-binary
+per-hash+app prefix §6 is unchanged.)
+
+Prototype: `universal-launcher uni pack|inspect|unpack` (unpack
+verifies, refuses overwrite, never executes) and
+`universal-installer uni plan` (verify + id-keyed container plan,
+read-only). Signing/publisher trust, multi-file payloads, and
+install/update/uninstall execution are not settled here.
