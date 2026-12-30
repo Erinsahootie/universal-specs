@@ -387,13 +387,15 @@ no UI, prompt design, or desktop behaviour here.
 
 Proposed components, each consuming only §§4–6 contracts:
 
-- **Launcher orchestration** — one entry point sequencing
+- **Launcher orchestration** (`universal-launcher`, name settled
+  by Joel 2026-12-30) — one entry point sequencing
   sniff → route → guardian (prompting unresolved `ask`s, §5) →
   plan → execute gate → engine, so callers never re-implement the
   pipeline or bypass the gate. File-manager / file-association /
   binfmt hooks would call this entry point; their registration
   mechanism is not chosen here.
-- **Installer** — per-app install records (binary identity, route,
+- **Installer** (`universal-installer`, name settled by Joel
+  2026-12-30) — per-app install records (binary identity, route,
   container/prefix location, guardian memory key), update handling
   when a new binary hash arrives, and uninstall that removes the
   record and its container. Install layout (per-user vs system,
@@ -405,13 +407,14 @@ Proposed components, each consuming only §§4–6 contracts:
   notification. What any of these look like in Rocky/Torus is
   Erin's design, not this spec's.
 
-Decisions this proposal depends on — the first two are now settled
-(2026-12-29); the rest are none made here:
+Decisions this proposal depends on — the first three are now
+settled; the rest are none made here:
 
 | Decision | Owner | Where it already sits |
 |---|---|---|
 | `.COM` extension routing | Erin + Joel | **settled 2026-12-29**, §4 normative |
 | Guardian default policy confirmation | Erin + Joel | **settled 2026-12-29**, §5 matrix |
+| Launcher / installer binary names | Joel | **settled 2026-12-30**: `universal-launcher` / `universal-installer` (repo home still open) |
 | DOS engine choice | Erin | §8, M3 |
 | Rocky/Torus desktop interface (incl. prompt UX) | Erin | §§1, 3, 7 — do not touch |
 | Daemon vs no-daemon (prompts, prefix management) | Erin/Joel | §3 assumption, later |
