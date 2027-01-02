@@ -1,8 +1,8 @@
 # Universal — AI-SPEC
 
-Status: DRAFT for Erin review; the round-2 contract points below are
+Status: DRAFT for maintainer review; the round-2 contract points below are
 settled and normative, everything else marked assumption is still to
-confirm. Erin has final call on scope changes.
+confirm. The maintainers have final call on scope changes.
 
 Settled (round 2, plus 2026-12-29):
 - Guardian engine set is `native` / `wine` / `darling` / `dos` now;
@@ -12,9 +12,9 @@ Settled (round 2, plus 2026-12-29):
   is resolved (§8).
 - M1 sniffer/router/planner lives in the existing `universal-router`
   repo. No `universal-core` repo will be created (§§3, 7).
-- `.COM` extension routing accepted by Erin and Joel 2026-12-29
+- `.COM` extension routing accepted by the maintainers on 2026-12-29
   (§§4, 8): sniffer-only, provenance recorded, size-bounded.
-- Guardian default policy (§5 matrix) confirmed by Erin and Joel
+- Guardian default policy (§5 matrix) confirmed by the maintainers
   2026-12-29; it is settled, not an assumption.
 
 ## 1. Purpose and scope
@@ -34,7 +34,7 @@ another OS by translating its API calls to Linux, in preference order:
    then (§4).
 
 Explicitly out of scope: RISC-V, Touch, Buddy. The Rocky/Torus
-desktop interface is Erin's lane; Universal exposes contracts (§4–§6)
+desktop interface is the desktop lane; Universal exposes contracts (§4–§6)
 that an interface can call, and does not define UI.
 
 Target host is one machine class: x86_64, Debian Trixie. "amd64-
@@ -86,7 +86,7 @@ in the translation path.
 | `guardian` (existing) | Guardian policy (§5) | guardian |
 | `engine-wine` / `engine-darling` / `engine-dos` (existing) | Per-engine launch integration | engines |
 | Wine / Darling | Upstream, packaged/invoked as-is | external |
-| Rocky / Torus interface | Desktop integration, file-manager hooks | Erin — do not touch |
+| Rocky / Torus interface | Desktop integration, file-manager hooks | desktop lane — do not touch |
 
 Settled: there is no `universal-core` repo and none will be created;
 M1 sniffer/router/planner work lands in `universal-router`.
@@ -144,7 +144,7 @@ the descriptor. A `.exe` that is really an ELF routes native; an
 extensionless PE routes to Wine. Sniffing is by magic/header only,
 with exactly one settled exception, in the sniffer only:
 
-**`.COM` extension assertion (settled, Erin + Joel 2026-12-29).** A
+**`.COM` extension assertion (settled, the maintainers 2026-12-29).** A
 DOS `.COM` file is raw 16-bit code with no magic/header. The
 sniffer may emit `format: com, arch: none, bits: 16,
 format_source: extension` iff **all** of: no known magic matched,
@@ -192,7 +192,7 @@ capability:
 | `ask` | Prompt the user once; remember per binary hash if they choose |
 | `deny` | Refused; engine must run without it or fail visibly |
 
-Default policy (settled — confirmed by Erin and Joel 2026-12-29):
+Default policy (settled — confirmed by the maintainers on 2026-12-29):
 
 - `native`: allow all (it is the user's own Linux software;
   Universal is not a sandbox for native code in milestone 1).
@@ -316,7 +316,7 @@ plan-or-no-plan); a pipeline vector never executes anything.
 3. **M2:** Darling route; guardian prompts + remembered decisions.
 4. **M3:** DOS engine decision and route.
 5. **Later:** `qemu` / `wasm` engines; Rocky/Torus integration
-   (Erin).
+   (maintainers).
 
 ## 8. Roadblocks and open questions
 
@@ -331,7 +331,7 @@ plan-or-no-plan); a pipeline vector never executes anything.
   implementation proof, not an open design question.
 - **DOS engine choice:** DOSBox-X (emulation, games-strong) vs
   DOSEMU2 (virtualization, closer to "run it") vs writing one.
-  Personal-use scope argues adopt; decision is Erin's.
+  Personal-use scope argues adopt; decision rests with the maintainers.
 - **Guardian enforcement depth:** Wine/Darling are not sandboxes;
   capability denial is partly cooperative (prefix layout, env,
   mounts) unless namespaces/seccomp wrap the engine. How hard the
@@ -351,7 +351,7 @@ plan-or-no-plan); a pipeline vector never executes anything.
   the honest answer is `vm-later` (later `qemu`) or `deny`, and the
   UI must say so instead of failing mysteriously.
 
-- **`.COM` extension routing: settled** (Erin + Joel 2026-12-29),
+- **`.COM` extension routing: settled** (the maintainers 2026-12-29),
   normative in §4. No longer an open question; the accepted
   filename-spoof risk and its mitigations are recorded there.
 
@@ -359,7 +359,7 @@ Resolved in round 2 (no longer open): guardian engine set
 (`native`/`wine`/`darling`/`dos` now, `qemu`/`wasm` later), Wine
 i386 PE via WoW64, Wine prefix per-hash+app, and M1 living in
 `universal-router` with no `universal-core` repo. Resolved
-2026-12-29 (Erin + Joel): `.COM` extension routing (§4) and the
+2026-12-29 (the maintainers): `.COM` extension routing (§4) and the
 §5 guardian default matrix.
 
 ## 9. Conformance
@@ -379,22 +379,22 @@ expects `writes: "none"`).
 
 **Proposal only.** Nothing in this section is normative, no code,
 vector, or validator rule implements it, and §7 milestones are
-unchanged until Erin accepts a slice of it. It sketches the layer
+unchanged until the maintainers accept a slice of it. It sketches the layer
 above the engines so its dependencies are named, not pre-empted.
-The Rocky/Torus desktop interface is Erin's lane (§§1, 3):
+The Rocky/Torus desktop interface is the desktop lane (§§1, 3):
 Universal would expose contracts an interface can call and define
 no UI, prompt design, or desktop behaviour here.
 
 Proposed components, each consuming only §§4–6 contracts:
 
 - **Launcher orchestration** (`universal-launcher`, name settled
-  by Joel 2026-12-30) — one entry point sequencing
+  by 2026-12-30) — one entry point sequencing
   sniff → route → guardian (prompting unresolved `ask`s, §5) →
   plan → execute gate → engine, so callers never re-implement the
   pipeline or bypass the gate. File-manager / file-association /
   binfmt hooks would call this entry point; their registration
   mechanism is not chosen here.
-- **Installer** (`universal-installer`, name settled by Joel
+- **Installer** (`universal-installer`, name settled
   2026-12-30) — per-app install records (binary identity, route,
   container/prefix location, guardian memory key), update handling
   when a new binary hash arrives, and uninstall that removes the
@@ -405,29 +405,29 @@ Proposed components, each consuming only §§4–6 contracts:
   apps, ask-prompt delivery, display/clipboard/audio session
   services behind the §5 capabilities, and launch/error
   notification. What any of these look like in Rocky/Torus is
-  Erin's design, not this spec's.
+  the desktop design, not this spec's.
 
 Decisions this proposal depends on — the first three are now
 settled; the rest are none made here:
 
 | Decision | Owner | Where it already sits |
 |---|---|---|
-| `.COM` extension routing | Erin + Joel | **settled 2026-12-29**, §4 normative |
-| Guardian default policy confirmation | Erin + Joel | **settled 2026-12-29**, §5 matrix |
-| Launcher / installer binary names | Joel | **settled 2026-12-30**: `universal-launcher` / `universal-installer` (repo home still open) |
-| DOS engine choice | Erin | §8, M3 |
-| Rocky/Torus desktop interface (incl. prompt UX) | Erin | §§1, 3, 7 — do not touch |
-| Daemon vs no-daemon (prompts, prefix management) | Erin/Joel | §3 assumption, later |
-| Binary identity / signer (hash vs Authenticode/codesign) | Erin/Joel | packaged: **settled 2026-12-30** `.uni` id, §11; bare binaries §8 open |
-| Install layout, update/uninstall + prefix GC | Erin/Joel | §8 prefix lifecycle, extended |
-| File-association / binfmt registration | Erin/Joel | new, launcher-dependent |
-| Session-service scope (clipboard/display/audio depth) | Erin/Joel | §5 capabilities, §8 enforcement |
+| `.COM` extension routing | the maintainers | **settled 2026-12-29**, §4 normative |
+| Guardian default policy confirmation | the maintainers | **settled 2026-12-29**, §5 matrix |
+| Launcher / installer binary names | the maintainers | **settled 2026-12-30**: `universal-launcher` / `universal-installer` (repo home still open) |
+| DOS engine choice | the maintainers | §8, M3 |
+| Rocky/Torus desktop interface (incl. prompt UX) | the maintainers | §§1, 3, 7 — do not touch |
+| Daemon vs no-daemon (prompts, prefix management) | the maintainers | §3 assumption, later |
+| Binary identity / signer (hash vs Authenticode/codesign) | the maintainers | packaged: **settled 2026-12-30** `.uni` id, §11; bare binaries §8 open |
+| Install layout, update/uninstall + prefix GC | the maintainers | §8 prefix lifecycle, extended |
+| File-association / binfmt registration | the maintainers | new, launcher-dependent |
+| Session-service scope (clipboard/display/audio depth) | the maintainers | §5 capabilities, §8 enforcement |
 
 Until those are decided, the conformant surface stays §§4–6 plus
 the execute gate; this section exists so the OS layer is discussed
 against named decisions instead of accreting by accident.
 
-## 11. `.uni` package format (settled Joel 2026-12-30, prototype)
+## 11. `.uni` package format (settled 2026-12-30, prototype)
 
 Universal's own package for a foreign binary. This settles binary
 identity **for packaged apps** (§8 stays open for bare binaries):

@@ -1,9 +1,12 @@
 //! Usage: universal-spec-validator [vectors-dir]
 //! Validates every *.json under route/, guardian/, launch-plan/, pipeline/, execute-gate/.
+//! Headless: no UI. Vectors are the contract the router, guardian,
+//! launcher, and GUI dialogs are checked against.
 
 use std::path::PathBuf;
 use universal_spec_validator::{parse, validate};
 
+/// CLI entry point: parse arguments, dispatch, set the exit code. Headless; output is consumed by the launcher and GUI.
 fn main() {
     let root = std::env::args()
         .nth(1)

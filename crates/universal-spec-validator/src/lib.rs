@@ -1,6 +1,8 @@
 //! Validates Universal conformance vectors against AI-SPEC.md §§4–6.
 //! Std-only; JSON parsing is hand-rolled and deliberately minimal
 //! (objects, arrays, strings, numbers, bool, null — enough for vectors).
+//! Headless: no UI. Vectors are the contract the router, guardian,
+//! launcher, and GUI dialogs are checked against.
 
 use std::collections::BTreeMap;
 
@@ -15,18 +17,21 @@ pub enum Json {
 }
 
 impl Json {
+    /// Look up a value by key; `None` when absent.
     pub fn get(&self, key: &str) -> Option<&Json> {
         match self {
             Json::Obj(m) => m.get(key),
             _ => None,
         }
     }
+    /// Stable string form used in JSON reports and the UI.
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Json::Str(s) => Some(s),
             _ => None,
         }
     }
+    /// Numeric value, when this value is a number.
     pub fn as_num(&self) -> Option<f64> {
         match self {
             Json::Num(n) => Some(*n),
@@ -35,6 +40,7 @@ impl Json {
     }
 }
 
+/// Parse the input; errors name the failure in plain language.
 pub fn parse(input: &str) -> Result<Json, String> {
     let bytes = input.as_bytes();
     let mut pos = 0usize;
@@ -46,12 +52,14 @@ pub fn parse(input: &str) -> Result<Json, String> {
     Ok(v)
 }
 
+/// Skip JSON whitespace at the cursor.
 fn ws(b: &[u8], p: &mut usize) {
     while *p < b.len() && matches!(b[*p], b' ' | b'\t' | b'\n' | b'\r') {
         *p += 1;
     }
 }
 
+/// Parse one JSON value at the cursor.
 fn value(b: &[u8], p: &mut usize) -> Result<Json, String> {
     ws(b, p);
     match b.get(*p) {
@@ -128,6 +136,7 @@ fn value(b: &[u8], p: &mut usize) -> Result<Json, String> {
     }
 }
 
+/// Parse a JSON literal (`true`/`false`/`null`) at the cursor.
 fn lit(b: &[u8], p: &mut usize, word: &str, v: Json) -> Result<Json, String> {
     if b[*p..].starts_with(word.as_bytes()) {
         *p += word.len();
@@ -137,6 +146,7 @@ fn lit(b: &[u8], p: &mut usize, word: &str, v: Json) -> Result<Json, String> {
     }
 }
 
+/// Parse a JSON string at the cursor, resolving escapes.
 fn string(b: &[u8], p: &mut usize) -> Result<String, String> {
     *p += 1; // opening quote
     let mut out = String::new();
@@ -371,12 +381,14 @@ fn route_input(doc: &Json) -> Result<(String, String, u64), String> {
     Ok((format, arch, bits as u64))
 }
 
+/// Required string field, or a plain-language error naming it.
 fn req_str<'a>(v: &'a Json, key: &str) -> Result<&'a str, String> {
     v.get(key)
         .and_then(Json::as_str)
         .ok_or_else(|| format!("missing or non-string field {key:?}"))
 }
 
+/// Required enum field validated against the allowed set.
 fn enum_field(v: &Json, key: &str, allowed: &[&str]) -> Result<String, String> {
     let s = req_str(v, key)?;
     if allowed.contains(&s) {
@@ -632,10 +644,12 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    /// See module header for this component's role.
     fn vectors_dir() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vectors")
     }
 
+    /// See module header for this component's role.
     fn all_vectors() -> Vec<(PathBuf, String)> {
         let mut out = Vec::new();
         for sub in [

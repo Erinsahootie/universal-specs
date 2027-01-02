@@ -10,11 +10,11 @@ planner lives in the existing `universal-router` repo; there is no
 
 - `AI-SPEC.md` — architecture, repo split, routing / guardian /
   launch-plan contracts, roadblocks. `.COM` routing and the §5 guardian defaults
-  settled by Erin + Joel 2026-12-29; other assumptions marked.
+  settled by the maintainers 2026-12-29; other assumptions marked.
 - `vectors/` — 35 JSON conformance vectors (route decisions incl.
   i386 native/darling, incoherent-bits denies, and settled
   extension-sourced `.COM` routing with `format_source`
-  provenance + 1..=65280 size bound (Erin + Joel 2026-12-29), guardian
+  provenance + 1..=65280 size bound (the maintainers 2026-12-29), guardian
   nine-capability defaults for `native`/`wine`/`darling`/`dos`,
   launch plans for all four engines, and dry-run `pipeline`
   vectors pinning descriptor → route → guardian → plan-or-no-plan
@@ -29,3 +29,12 @@ planner lives in the existing `universal-router` repo; there is no
   the vectors. `cargo test` inside it validates every vector.
 
 Licence: GPL-3.0-or-later (see `LICENSE`).
+
+## Documentation
+
+- [AI-SPEC.md](AI-SPEC.md) — architecture and contracts.
+- [Style guide](docs/STYLE.md) — design, documentation, and code style for this project family.
+
+## Licence
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
